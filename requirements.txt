@@ -1,0 +1,5 @@
+pyyaml
+sentence-transformers
+pandas 
+qdrant-client
+rich
