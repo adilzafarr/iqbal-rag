@@ -3,3 +3,7 @@ sentence-transformers
 pandas 
 qdrant-client
 rich
+python-dotenv
+requests
+typer
+matplotlib
