@@ -3,3 +3,5 @@ iqbal-demystified-dataset-master/
 venv/
 csv_output/
 json/
+__pycache__/
+.pytest_cache 

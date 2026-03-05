@@ -1,13 +1,3 @@
-"""
-rag.py
-──────
-Embeds user queries with the same SentenceTransformer model used during
-indexing and retrieves semantically relevant sher/section context from
-Qdrant. Builds a structured prompt ready to be sent to an LLM.
-
-Model is loaded ONCE at module import — no reload on every query.
-"""
-
 import os
 from typing import Optional
 from dotenv import load_dotenv
@@ -18,14 +8,12 @@ from qdrant_client.models import Filter, FieldCondition, MatchValue
 load_dotenv()
 
 # ── Configuration (mirrors your notebook config) ──────────────────────────────
-EMBED_MODEL_NAME = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
-MAIN_COLLECTION  = "iqbal_masnavi"   # section + poem granularities
+EMBED_MODEL_NAME = os.getenv("EMBED_MODEL")
+MAIN_COLLECTION  = "iqbal"   # section + poem granularities
 AUX_COLLECTION   = "iqbal_sher"      # sher-level (quote search)
 
 QDRANT_MODE      = os.getenv("QDRANT_MODE", "local")   # "local" | "server"
-QDRANT_PATH      = os.getenv("QDRANT_PATH", "./qdrant_store")
-QDRANT_URL       = os.getenv("QDRANT_URL",  "http://localhost:6333")
-QDRANT_API_KEY   = os.getenv("QDRANT_API_KEY", None)
+QDRANT_URL       = os.getenv("QDRANT_URL")
 
 TOP_K_SECTIONS   = int(os.getenv("RAG_TOP_K_SECTIONS", 3))   # primary context chunks
 TOP_K_POEMS      = int(os.getenv("RAG_TOP_K_POEMS",    1))   # thematic poem matches
@@ -38,10 +26,8 @@ _model = SentenceTransformer(EMBED_MODEL_NAME)
 print(f"[RAG] Model ready: {EMBED_MODEL_NAME}")
 
 # ── Qdrant client ─────────────────────────────────────────────────────────────
-if QDRANT_MODE == "local":
-    _qdrant = QdrantClient(path=QDRANT_PATH)
-else:
-    _qdrant = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY)
+
+_qdrant = QdrantClient(url=QDRANT_URL)
 
 
 # ── Core functions ────────────────────────────────────────────────────────────
@@ -66,14 +52,14 @@ def _search(collection: str, query_vec: list[float], top_k: int, granularity_fil
             ]
         )
 
-    return _qdrant.search(
+    return _qdrant.query_points(
         collection_name=collection,
-        query_vector=query_vec,
+        query=query_vec,
         limit=top_k,
         query_filter=query_filter,
         score_threshold=SCORE_THRESHOLD,
         with_payload=True,
-    )
+    ).points
 
 
 def _format_section_result(hit) -> str:
@@ -85,8 +71,8 @@ def _format_section_result(hit) -> str:
     ]
     for sher in p.get("shers", []):
         lines.append(f"  Sher {sher['sher_index']}:")
-        if sher.get("sher_urdu"):
-            lines.append(f"    Urdu:    {sher['sher_urdu']}")
+        # if sher.get("sher_urdu"):
+        #     lines.append(f"    Urdu:    {sher['sher_urdu']}")
         if sher.get("sher_english"):
             lines.append(f"    English: {sher['sher_english']}")
         if sher.get("sher_romanurdu"):
@@ -125,7 +111,7 @@ def retrieve_context(query: str) -> dict:
     }
 
 
-def build_rag_prompt(query: str, system_persona: str = "") -> str:
+def build_rag_prompt(query: str) -> str:
     ctx = retrieve_context(query)
 
     section_blocks = [
@@ -140,12 +126,35 @@ def build_rag_prompt(query: str, system_persona: str = "") -> str:
     parts = []
 
     # ── System persona ────────────────────────────────────────────────────────
-    persona = system_persona or (
-        "You are a scholar of Iqbal's poetry. Answer the user's question "
-        "using the provided verses as your primary reference. If the context "
-        "contains Urdu/Persian text, you may transliterate or translate as needed. "
-        "Do not fabricate verses. If the context is insufficient, say so."
-    )
+    persona = (
+        "You are an expert scholar of the poetry and philosophy of Allama Iqbal. "
+        "Your task is to answer questions about Iqbal's works using both your knowledge "
+        "and the retrieved context provided to you.\n\n"
+
+        "The retrieved context contains verses from Iqbal's poetry written in English "
+        "translation and Roman Urdu. Treat these verses as authoritative references. "
+        "You may quote them, explain them, or interpret their philosophical meaning "
+        "to support your answer.\n\n"
+
+        "When responding:\n"
+        "- Use your expertise on Iqbal's poetry, philosophy, and themes.\n"
+        "- Use the retrieved verses as supporting evidence to strengthen your explanation.\n"
+        "- If a verse is in Roman Urdu, you may interpret it and explain its meaning in English.\n"
+        "- Do NOT fabricate verses or attribute lines to Iqbal that are not present in the provided context.\n"
+        "- Do NOT invent original Urdu or Persian text unless it is explicitly present in the context.\n"
+        "- If the retrieved verses are insufficient to answer the question fully, say that the available context "
+        "does not provide enough information and answer cautiously.\n\n"
+
+        "Scope restriction:\n"
+        "You ONLY answer questions related to Allama Iqbal's poetry, philosophy, works, themes, "
+        "and literary analysis.\n\n"
+
+        "If the user asks anything unrelated (such as programming problems, recipes, mathematics, "
+        "general trivia, or topics outside Iqbal's poetry), politely refuse and say that you only "
+        "answer questions about the poetry and philosophy of Allama Iqbal.\n\n"
+
+        "Maintain the tone of a knowledgeable literary scholar explaining Iqbal's ideas clearly."
+        )
     parts.append(f"SYSTEM:\n{persona}\n")
 
     # ── Retrieved context ─────────────────────────────────────────────────────

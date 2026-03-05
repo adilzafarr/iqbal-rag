@@ -1,7 +1,7 @@
 import os
 from dotenv import load_dotenv
 from google import genai
-from utils.rag import build_rag_prompt
+from llm.rag import build_rag_prompt
 
 load_dotenv()
 
@@ -11,7 +11,7 @@ client  = genai.Client()
 
 
 def generate_response(query: str) -> str:
-    
+
     prompt = build_rag_prompt(query)
 
     response = client.models.generate_content(
