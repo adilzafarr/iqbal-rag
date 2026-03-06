@@ -14,8 +14,10 @@ def generate_response(query: str) -> str:
 
     prompt = build_rag_prompt(query)
 
-    response = client.models.generate_content(
+    stream = client.models.generate_content_stream(
         model=model,
         contents=prompt,
     )
-    return response.text
+    for chunk in stream:
+        if chunk.text:
+            yield chunk.text
