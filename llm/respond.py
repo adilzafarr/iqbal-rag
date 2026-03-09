@@ -10,7 +10,7 @@ model   = os.getenv("GEMINI_MODEL")
 client  = genai.Client()
 
 
-def generate_response(query: str) -> str:
+def generate_response(query: str):
 
     prompt = build_rag_prompt(query)
 

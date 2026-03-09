@@ -2,15 +2,17 @@ import os
 from typing import Optional
 from dotenv import load_dotenv
 from sentence_transformers import SentenceTransformer
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 from qdrant_client.models import Filter, FieldCondition, MatchValue
+from fastembed import SparseTextEmbedding
 
 load_dotenv()
 
 # ── Configuration (mirrors your notebook config) ──────────────────────────────
 EMBED_MODEL_NAME = os.getenv("EMBED_MODEL")
-MAIN_COLLECTION  = "iqbal"   # section + poem granularities
-AUX_COLLECTION   = "iqbal_sher"      # sher-level (quote search)
+SPARSE_MODEL_NAME = os.getenv("SPARSE_MODEL")
+MAIN_COLLECTION  = "iqbal_hybrid"   # section + poem granularities
+AUX_COLLECTION   = "iqbal_sher_hybrid"      # sher-level (quote search)
 
 QDRANT_MODE      = os.getenv("QDRANT_MODE", "local")   # "local" | "server"
 QDRANT_URL       = os.getenv("QDRANT_URL")
@@ -24,6 +26,9 @@ SCORE_THRESHOLD  = float(os.getenv("RAG_SCORE_THRESHOLD", 0.35))
 print("[RAG] Loading embedding model...")
 _model = SentenceTransformer(EMBED_MODEL_NAME)
 print(f"[RAG] Model ready: {EMBED_MODEL_NAME}")
+print("[RAG] Loading sparse encoder...")
+_sparse_model = SparseTextEmbedding(model_name=SPARSE_MODEL_NAME)
+print("[RAG] Sparse encoder ready")
 
 # ── Qdrant client ─────────────────────────────────────────────────────────────
 
@@ -39,8 +44,18 @@ def _embed(text: str) -> list[float]:
         convert_to_numpy=True,
     ).tolist()
 
+def _sparse_embed(text: str):
+    vec = list(_sparse_model.embed([text]))[0]
 
-def _search(collection: str, query_vec: list[float], top_k: int, granularity_filter: Optional[str] = None) -> list:
+    return {
+        "indices": vec.indices.tolist(),
+        "values": vec.values.tolist()
+    }
+
+def _search(collection: str, query: str, top_k: int, granularity_filter: Optional[str] = None) -> list:
+    dense_vec = _embed(query)
+    sparse_vec = _sparse_embed(query)
+    
     query_filter = None
     if granularity_filter:
         query_filter = Filter(
@@ -52,11 +67,28 @@ def _search(collection: str, query_vec: list[float], top_k: int, granularity_fil
             ]
         )
 
+    from qdrant_client import models
+
     return _qdrant.query_points(
         collection_name=collection,
-        query=query_vec,
-        limit=top_k,
+        prefetch=[
+            models.Prefetch(
+                query=dense_vec,
+                using="dense",
+                limit=top_k,
+            ),
+            models.Prefetch(
+                query=models.SparseVector(
+                    indices=sparse_vec["indices"],
+                    values=sparse_vec["values"],
+                ),
+                using="sparse",
+                limit=top_k,
+            ),
+        ],
+        query=models.FusionQuery(fusion=models.Fusion.RRF),
         query_filter=query_filter,
+        limit=top_k,
         score_threshold=SCORE_THRESHOLD,
         with_payload=True,
     ).points
@@ -95,13 +127,12 @@ def _format_poem_result(hit) -> str:
 
 
 def retrieve_context(query: str) -> dict:
-    vec = _embed(query)
 
     section_hits = _search(
-        MAIN_COLLECTION, vec, TOP_K_SECTIONS, granularity_filter="section"
+        MAIN_COLLECTION, query, TOP_K_SECTIONS, granularity_filter="section"
     )
     poem_hits = _search(
-        MAIN_COLLECTION, vec, TOP_K_POEMS, granularity_filter="poem"
+        MAIN_COLLECTION, query, TOP_K_POEMS, granularity_filter="poem"
     )
 
     return {
