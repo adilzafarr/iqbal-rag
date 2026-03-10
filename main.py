@@ -1,23 +1,56 @@
-from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+import streamlit as st
 from llm.respond import generate_response
 
-app = FastAPI()
+st.set_page_config(page_title="Chat", page_icon="💬", layout="centered")
 
-class ChatRequest(BaseModel):
-    request: str
+st.markdown("""
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap');
 
-@app.post("/chat")
-def chat(body: ChatRequest):
+        html, body, [class*="css"] {
+            font-family: 'IBM Plex Sans', sans-serif;
+        }
+        .stApp {
+            background-color: #0e0e0e;
+            color: #e8e8e8;
+        }
+        .stChatMessage {
+            background: #1a1a1a !important;
+            border: 1px solid #2a2a2a !important;
+            border-radius: 4px !important;
+        }
+        .stChatInputContainer {
+            border-top: 1px solid #2a2a2a !important;
+        }
+        textarea {
+            font-family: 'IBM Plex Mono', monospace !important;
+            background: #1a1a1a !important;
+            color: #e8e8e8 !important;
+        }
+        h1 {
+            font-family: 'IBM Plex Mono', monospace;
+            font-weight: 500;
+            letter-spacing: -0.5px;
+            color: #e8e8e8;
+        }
+    </style>
+""", unsafe_allow_html=True)
 
-    user_message = body.request
+st.title("💬 chat")
 
-    def stream():
-        for token in generate_response(user_message):
-            yield token
+if "messages" not in st.session_state:
+    st.session_state.messages = []
 
-    return StreamingResponse(stream(), media_type="text/plain")
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
 
-# @app.get("/health")
-# def health():
+if prompt := st.chat_input("say something..."):
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    with st.chat_message("assistant"):
+        response = st.write_stream(generate_response(prompt))
+
+    st.session_state.messages.append({"role": "assistant", "content": response})
