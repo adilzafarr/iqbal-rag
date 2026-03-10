@@ -5,6 +5,7 @@ from sentence_transformers import SentenceTransformer
 from qdrant_client import QdrantClient, models
 from qdrant_client.models import Filter, FieldCondition, MatchValue
 from fastembed import SparseTextEmbedding
+from llm.reranking import rerank
 
 load_dotenv()
 
@@ -17,8 +18,9 @@ AUX_COLLECTION   = "iqbal_sher_hybrid"      # sher-level (quote search)
 QDRANT_MODE      = os.getenv("QDRANT_MODE", "local")   # "local" | "server"
 QDRANT_URL       = os.getenv("QDRANT_URL")
 
-TOP_K_SECTIONS   = int(os.getenv("RAG_TOP_K_SECTIONS", 3))   # primary context chunks
-TOP_K_POEMS      = int(os.getenv("RAG_TOP_K_POEMS",    1))   # thematic poem matches
+TOP_K_SECTIONS   = int(os.getenv("RAG_TOP_K_SECTIONS", 10))   # primary context chunks
+TOP_K_POEMS      = int(os.getenv("RAG_TOP_K_POEMS",    3))   # thematic poem matches
+TOP_K_SHERS      = int(os.getenv("RAG_TOP_K_SHERS",    5))   # thematic poem matches
 SCORE_THRESHOLD  = float(os.getenv("RAG_SCORE_THRESHOLD", 0.35))
 
 
@@ -66,8 +68,6 @@ def _search(collection: str, query: str, top_k: int, granularity_filter: Optiona
                 )
             ]
         )
-
-    from qdrant_client import models
 
     return _qdrant.query_points(
         collection_name=collection,
@@ -125,20 +125,44 @@ def _format_poem_result(hit) -> str:
         lines.append(f"   Note: {desc}")
     return "\n".join(lines)
 
+def _format_sher_result(hit) -> str:
+    p = hit.payload
+
+    lines = [
+        f"📜 {p.get('book_title_english')} — {p.get('poem_title_english')}",
+        f"   Sher {p.get('sher_index')} (relevance: {hit.score:.3f})",
+        ""
+    ]
+
+    if p.get("sher_english"):
+        lines.append(f"English: {p['sher_english']}")
+
+    if p.get("sher_romanurdu"):
+        lines.append(f"Roman:   {p['sher_romanurdu']}")
+
+    if p.get("sher_urdu"):
+        lines.append(f"Urdu:    {p['sher_urdu']}")
+
+    return "\n".join(lines)
 
 def retrieve_context(query: str) -> dict:
 
     section_hits = _search(
         MAIN_COLLECTION, query, TOP_K_SECTIONS, granularity_filter="section"
     )
-    poem_hits = _search(
-        MAIN_COLLECTION, query, TOP_K_POEMS, granularity_filter="poem"
-    )
+    # poem_hits = _search(
+    #     MAIN_COLLECTION, query, TOP_K_POEMS, granularity_filter="poem"
+    # )
+    # sher_hits = _search(
+    #     AUX_COLLECTION, query, TOP_K_SHERS, granularity_filter="sher"
+    # )
+    section_hits = rerank(query, section_hits, _section_text)
+    # sher_hits = rerank(query, sher_hits, _sher_text)
 
     return {
         "query":        query,
         "section_hits": section_hits,
-        "poem_hits":    poem_hits,
+        # "sher_hits": sher_hits
     }
 
 
@@ -148,11 +172,14 @@ def build_rag_prompt(query: str) -> str:
     section_blocks = [
         _format_section_result(h) for h in ctx["section_hits"]
     ]
-    poem_blocks = [
-        _format_poem_result(h) for h in ctx["poem_hits"]
-    ]
+    # poem_blocks = [
+    #     _format_poem_result(h) for h in ctx["poem_hits"]
+    # ]
+    # sher_blocks = [
+    #     _format_sher_result(h) for h in ctx["sher_hits"]
+    # ]
 
-    has_context = bool(section_blocks or poem_blocks)
+    has_context = bool(section_blocks)
 
     parts = []
 
@@ -197,9 +224,9 @@ def build_rag_prompt(query: str) -> str:
             parts.append("[ Relevant Passages ]\n")
             parts.extend(section_blocks)
 
-        if poem_blocks:
-            parts.append("[ Related Poems (thematic) ]\n")
-            parts.extend(poem_blocks)
+        # if poem_blocks:
+        #     parts.append("[ Related Poems (thematic) ]\n")
+        #     parts.extend(poem_blocks)
 
         parts.append("=" * 60)
         parts.append("")
@@ -222,3 +249,25 @@ def add_rag_context(query: str) -> str:
     Returns the fully structured prompt string.
     """
     return build_rag_prompt(query)
+
+
+def _section_text(hit):
+    p = hit.payload
+    
+    parts = []
+    
+    if p.get("poem_title_english"):
+        parts.append(f"Title: {p['poem_title_english']}")
+    # if p.get("poem_title_urdu"):
+    #     parts.append(f"Urdu Title: {p['poem_title_urdu']}")
+    if p.get("description_english"):
+        parts.append(f"Description: {p['description_english']}")
+    
+    shers_text = " ".join([
+        s.get("sher_english", "")
+        for s in p.get("shers", [])
+    ])
+    if shers_text.strip():
+        parts.append(shers_text)
+    
+    return " | ".join(parts)

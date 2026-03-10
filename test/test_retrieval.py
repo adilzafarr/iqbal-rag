@@ -1,14 +1,16 @@
 import sys
 from llm.rag import retrieve_context
+from llm.reranking import rerank
 
 
 def print_retrieval_results(query: str) -> None:
-    print("\n[Embedding query and searching Qdrant...]\n")
+    
     ctx = retrieve_context(query)
 
     section_hits = ctx["section_hits"]
-    poem_hits    = ctx["poem_hits"]
-
+    # poem_hits    = ctx["poem_hits"]
+    # sher_hits = ctx["sher_hits"]
+    print("\n[Embedding query and searching Qdrant...]\n")
     width = 70
     print("=" * width)
     print(f"  QUERY : {query}")
@@ -48,25 +50,28 @@ def print_retrieval_results(query: str) -> None:
             print("  " + "-" * (width - 2))
 
     # ── Poem hits ─────────────────────────────────────────────────────────────
-    print(f"\n[ Poem-Level Hits — {len(poem_hits)} result(s) ]\n")
+    # print(f"\n[ Sher Hits — {len(sher_hits)} result(s) ]\n")
 
-    if not poem_hits:
-        print("  No poem-level hits above score threshold.\n")
-    else:
-        for i, hit in enumerate(poem_hits, 1):
-            p = hit.payload
-            print(f"  Result {i}:")
-            print(f"    Score       : {hit.score:.4f}")
-            print(f"    Book        : {p.get('book_title_english')}")
-            print(f"    Poem        : {p.get('poem_title_english') or p.get('poem_title_urdu', '')}")
-            print(f"    Total shers : {p.get('total_shers')}")
-            desc = p.get("description_english", "").strip()
-            if desc:
-                print(f"    Description : {desc}")
-            print()
-            print("  " + "-" * (width - 2))
+    # for i, hit in enumerate(sher_hits, 1):
+    #     p = hit.payload
 
-    print("=" * width + "\n")
+    #     print(f"  Result {i}:")
+    #     print(f"    Score : {hit.score:.4f}")
+    #     print(f"    Book  : {p.get('book_title_english')}")
+    #     print(f"    Poem  : {p.get('poem_title_english')}")
+    #     print(f"    Sher  : {p.get('sher_index')}")
+    #     print()
+
+    #     if p.get("sher_urdu"):
+    #         print(f"    Urdu    : {p['sher_urdu']}")
+
+    #     if p.get("sher_english"):
+    #         print(f"    English : {p['sher_english']}")
+
+    #     if p.get("sher_romanurdu"):
+    #         print(f"    Roman   : {p['sher_romanurdu']}")
+
+    #     print()
 
 
 def main() -> None:
