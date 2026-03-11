@@ -1,7 +1,7 @@
 import streamlit as st
 from llm.respond import generate_response
 
-st.set_page_config(page_title="Chat", page_icon="💬", layout="centered")
+st.set_page_config(page_title="Quliyat-e-Iqbal", page_icon="💬", layout="centered")
 
 st.markdown("""
     <style>
@@ -36,7 +36,7 @@ st.markdown("""
     </style>
 """, unsafe_allow_html=True)
 
-st.title("💬 chat")
+st.title("💬 Quliyat-e-Iqbal")
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
